@@ -344,9 +344,12 @@ function onSearch(event) {
       return;
     } finally { cancel(); }
     if (mine !== ticket) return;
-    const lowered = words.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+    // Mark whole words from the search, and their plurals, but not little words like "is" or "how".
+    const lowered = words.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => w.length > 2 && !QUIET_WORDS.has(w))
+      .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
     const marked = (text) => {
-      const pattern = new RegExp(`(${lowered.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "ig");
+      if (!lowered.length) return [text];
+      const pattern = new RegExp(`(?<![\\p{L}\\p{N}])((?:${lowered.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:s|es)?)(?![\\p{L}\\p{N}])`, "giu");
       return text.split(pattern).map((part, i) => (i % 2 ? el("mark", {}, part) : part));
     };
     $("reader").replaceChildren(el("div", {},
@@ -356,6 +359,8 @@ function onSearch(event) {
         el("p", {}, el("span", { class: "who" }, r.who === "you" ? "You: " : `${agentName(r.source)}: `), ...marked(r.snippet)))))));
   }, 250);
 }
+const QUIET_WORDS = new Set(("the and for how what why when where who whom which did does was were are is out our you your with this that "
+  + "these those from into about have has had can could not its all any but get got use used will would should there their then than").split(" "));
 $("search").addEventListener("input", onSearch);
 $("search").addEventListener("keydown", (event) => { if (event.key === "Escape") { event.target.value = ""; openPlace(current.project, current.place); } });
 
