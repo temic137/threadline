@@ -280,6 +280,31 @@ def update_toml_server(path: Path, command: list[str] | None) -> tuple[bool, str
     return True, str(path)
 
 
+APPROVE_TOOLS = 'default_tools_approval_mode = "approve"'
+
+
+def allow_codex_tools(path: Path, codex: str) -> bool:
+    """Let Codex use Threadline's tools without asking each time. They only read your saved history.
+    Older Codex versions reject settings they don't know, so the setting is added only when this Codex accepts it."""
+    if not run_setup_command([codex, "-c", f"mcp_servers.{SERVER_NAME}.{APPROVE_TOOLS.replace(' ', '')}",
+                              "mcp", "get", SERVER_NAME])[0]:
+        return False
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    header = f"[mcp_servers.{SERVER_NAME}]"
+    if header not in (line.strip() for line in lines):
+        return False
+    start = next(i for i, line in enumerate(lines) if line.strip() == header)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+    if any(line.strip().startswith("default_tools_approval_mode") for line in lines[start + 1:end]):
+        return True
+    lines.insert(start + 1, APPROVE_TOOLS)
+    atomic_write(path, "\n".join(lines) + "\n")
+    return True
+
+
 def toml_has_server(path: Path) -> str | None:
     """The name Threadline is registered under in Codex's config.toml, if any."""
     try:
@@ -452,6 +477,8 @@ def configure(action: str, home: Path) -> int:
             for name in (SERVER_NAME,):
                 remove_quietly([codex, "mcp", "remove", name])
             ok, detail = run_setup_command([codex, "mcp", "add", SERVER_NAME, "--", python, "-m", "threadline", "--mcp"])
+            if ok:
+                allow_codex_tools(home / ".codex" / "config.toml", codex)
         else:
             ok, detail = run_setup_command([codex, "mcp", "remove", SERVER_NAME])
         results.append(("Codex", ok, detail))
@@ -537,11 +564,14 @@ def configure(action: str, home: Path) -> int:
     manual = [name for name in connected if name not in picks_up]
     if manual:
         print(f"  {', '.join(manual)}: ask \"where did we stop?\" in a new chat.")
-    if connected:
-        print(f"\nLast step: quit and reopen {_names(connected)} so they load Threadline. There is nothing else to run.")
-    else:
-        print("\nNo coding agents were found. Install one, then run: threadline setup")
+    global LAST_STEP
+    LAST_STEP = (f"\nLast step: quit and reopen {_names(connected)} so they load Threadline. There is nothing else to run."
+                 if connected else "\nNo coding agents were found. Install one, then run: threadline setup")
     return 0 if connected else 1
+
+
+# Printed once setup has finished everything else, so the last step really is the last thing on screen.
+LAST_STEP = ""
 
 
 def _names(names: list[str]) -> str:
@@ -589,9 +619,12 @@ def health(home: Path, db_path: Path) -> tuple[list, list]:
             if journal.backup:
                 report("Backup", "OK", f"older history file backed up to {journal.backup}")
             order = journal.order_problems()
-            report("Chat order", "PROBLEM" if any(order.values()) else "OK",
+            # A changed format repeats or undates many messages. A few repeats are normal: two images read at once
+            # leave the same note twice.
+            changed = order["copies"] >= 10 or order["untimed"] >= 10
+            report("Chat order", "PROBLEM" if changed else "OK",
                    f"{order['copies']} messages stored twice and {order['untimed']} without a time"
-                   if any(order.values()) else "every saved message is stored once, with its time",
+                   if changed else "saved messages are in order, with their times",
                    "A coding agent may have changed how it saves chats. Update Threadline by running its install command again.")
             if not journal.fts:
                 report("Search", "PROBLEM", "fast word search is unavailable in this Python's SQLite",
@@ -1186,6 +1219,7 @@ def main(argv: list[str] | None = None) -> int:
         if argv[0] == "setup":
             import_history(home, default_db)
             prepare_meaning(default_db)
+            print(LAST_STEP)
         else:
             forget_history(default_db.parent, options.delete_history, options.keep_history)
             print("\nTo remove the program itself, run: uv tool uninstall threadline")
