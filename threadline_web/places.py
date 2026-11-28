@@ -194,7 +194,8 @@ def _epoch(stamp: str) -> float:
 
 def _first_sentences(text: str, limit: int = ENDING_CHARS) -> str:
     clean = re.sub(r"```.*?```", " ", text or "", flags=re.S)
-    clean = re.sub(r"[#*_`>|]+", "", clean)
+    clean = re.sub(r"[#*`>|]+", "", clean)
+    clean = re.sub(r"(?<!\w)_+|_+(?!\w)", "", clean)  # Emphasis marks, but not names like DATABASE_URL.
     clean = re.sub(r"\s+", " ", clean).strip()
     if len(clean) <= limit:
         return clean

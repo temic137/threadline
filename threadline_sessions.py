@@ -233,7 +233,8 @@ def read_codex(path: Path) -> dict:
     added = False
     for ordinal, timestamp, text in raw_requests:
         flat = " ".join(text.split())
-        if not flat or flat.startswith("<"):
+        # Codex adds its own context as user messages: AGENTS.md files and tagged blocks. The person wrote neither.
+        if not flat or flat.startswith("<") or flat.startswith("# AGENTS.md instructions"):
             continue
         # Tags trail the message, so compare from the start; a short phrase inside a longer
         # message is a different request.

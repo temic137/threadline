@@ -432,9 +432,9 @@ async function summarize(view, node) {
   if (plan.note) node.append(privateNote(plan.note));
   if (plan.empty) {
     paragraph.className = "empty";
-    paragraph.replaceChildren(pill.state === "downloadable"
+    paragraph.replaceChildren(...(pill.state === "downloadable"
       ? ["Everything here looks private. ", el("button", { type: "button", class: "link", onclick: getNano }, "Download Gemini Nano"), " to summarize it on ", COMPUTER, "."]
-      : "Everything here looks private, and Gemini Nano isn't available in this browser, so nothing was sent.");
+      : ["Everything here looks private, and Gemini Nano isn't available in this browser, so nothing was sent."]));
     return;
   }
   const newest = (data.recent_exchanges || [])[0] || {};
