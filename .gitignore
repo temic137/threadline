@@ -1,6 +1,6 @@
 # Captured chat history and generated exports stay local
-.handoff/
-HANDOFF.md
+.threadline/
+THREADLINE.md
 
 __pycache__/
 .pytest_cache/

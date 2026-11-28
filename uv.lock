@@ -2083,7 +2083,7 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'meaning'", specifier = ">=1.24" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
-provides-extras = ["zstd", "meaning"]
+provides-extras = ["meaning"]
 
 [[package]]
 name = "tokenizers"

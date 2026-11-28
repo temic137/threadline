@@ -187,7 +187,7 @@ class Places:
 
 
 def _epoch(stamp: str) -> float:
-    from handoff_sessions import _parse_time
+    from threadline_sessions import _parse_time
     moment = _parse_time(stamp)
     return moment.timestamp() if moment else 0.0
 
@@ -205,7 +205,7 @@ def _first_sentences(text: str, limit: int = ENDING_CHARS) -> str:
 
 def title(journal, chat: dict) -> str:
     """The chat's title, or the first thing the person really asked when the stored one is tool boilerplate."""
-    from handoff_sessions import _SMALL_TALK, visible_text
+    from threadline_sessions import _SMALL_TALK, visible_text
     current = (chat.get("title") or "").strip()
     if not NOT_A_TITLE.match(current):
         return current
@@ -220,7 +220,7 @@ def title(journal, chat: dict) -> str:
 
 def last_request(journal, chat: dict) -> str:
     """The last real thing the person asked in a chat."""
-    from handoff_sessions import _SMALL_TALK, visible_text
+    from threadline_sessions import _SMALL_TALK, visible_text
     rows = journal.db.execute("SELECT content FROM events WHERE project=? AND source=? AND session_id=? AND kind='user_message' "
                               "ORDER BY timestamp DESC, ordinal DESC LIMIT 40", (chat["home"], chat["source"], chat["id"]))
     for (content,) in rows:
@@ -250,7 +250,7 @@ def last_exchanges(journal, chat: dict, count: int = 1) -> list[dict]:
     """The chat's last real exchanges as {user, agent}: what the person asked and the agent's final reply. Turns with
     nothing the person said (interruptions, tool notices, the agent's own recap of a long chat) are skipped; an
     agent reply with no question of its own joins the question before it."""
-    from handoff_sessions import visible_text
+    from threadline_sessions import visible_text
     groups = journal.exchanges(Path(chat["home"]), chat["source"], chat["id"], kinds=("user_message", "assistant_message"))
     result, reply, stamp = [], "", ""
     for group in reversed(groups):

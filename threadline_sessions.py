@@ -507,19 +507,19 @@ def candidate_paths(home: Path, source: str = "auto", issues=None) -> list[tuple
     if source in ("auto", "muse"):
         candidates += [("muse", p, None) for p in safe_glob(home / ".local" / "share" / "muse" / "sessions", "**/session.jsonl", issues)]
     if source in ("auto", "opencode", "kilo"):
-        from handoff_agents import opencode_candidates
+        from threadline_agents import opencode_candidates
         candidates += [c for c in opencode_candidates(home) if source in ("auto", c[0])]
     if source in ("auto", "copilot"):
-        from handoff_agents import copilot_root
+        from threadline_agents import copilot_root
         candidates += [("copilot", p, None) for p in safe_glob(copilot_root(home) / "session-state", "**/events.jsonl", issues)]
     if source in ("auto", "vscode"):
-        from handoff_agents import vscode_candidates
+        from threadline_agents import vscode_candidates
         candidates += vscode_candidates(home)
     if source in ("auto", "gemini"):
-        from handoff_agents import gemini_candidates
+        from threadline_agents import gemini_candidates
         candidates += gemini_candidates(home)
     if source in ("auto", "cline", "roo", "kilocode"):
-        from handoff_agents import cline_candidates
+        from threadline_agents import cline_candidates
         candidates += [c for c in cline_candidates(home) if source in ("auto", c[0])]
     if source in ("auto", "zed") and zed_threads_db(home).is_file():
         candidates.append(("zed", zed_threads_db(home), None))
@@ -660,7 +660,7 @@ def zed_events(thread_id: str, thread: dict, timestamp: str) -> list[dict]:
 
 
 def read_copilot(path: Path) -> dict:
-    from handoff_agents import read_copilot_cli
+    from threadline_agents import read_copilot_cli
     return read_copilot_cli(path)
 
 
@@ -676,7 +676,7 @@ def candidate_meta(kind: str, path: Path, known_project: Path | None = None,
     if kind in MULTI_SOURCES:
         return "", ""  # The store holds many chats; each names its own folder.
     if kind == "copilot":
-        from handoff_agents import copilot_workspace
+        from threadline_agents import copilot_workspace
         project = copilot_workspace(path)
         for _, record in read_jsonl(path):
             data = record.get("data") if isinstance(record.get("data"), dict) else {}
@@ -805,8 +805,8 @@ class Codec:
         return decompressor.decompress(value).decode()
 
     def register(self, db: sqlite3.Connection):
-        db.create_function("handoff_pack", 2, self.pack, deterministic=True)
-        db.create_function("handoff_inflate", 1, self.unpack, deterministic=True)
+        db.create_function("threadline_pack", 2, self.pack, deterministic=True)
+        db.create_function("threadline_inflate", 1, self.unpack, deterministic=True)
 
     def train(self, db: sqlite3.Connection, samples: dict) -> list[str]:
         """Train one dictionary per kind from sample texts; returns the kinds trained."""
@@ -905,19 +905,19 @@ class Journal:
             CREATE INDEX IF NOT EXISTS events_session_kind ON events_data(project, source, session_id, kind, timestamp, ordinal);
             CREATE VIEW IF NOT EXISTS events AS
                 SELECT id, session_id, source, project, ordinal, timestamp, kind, actor,
-                       handoff_inflate(content) AS content, handoff_inflate(metadata) AS metadata
+                       threadline_inflate(content) AS content, threadline_inflate(metadata) AS metadata
                 FROM events_data;
             CREATE TRIGGER IF NOT EXISTS events_view_insert INSTEAD OF INSERT ON events BEGIN
                 INSERT INTO events_data VALUES (new.id, new.session_id, new.source, new.project, new.ordinal,
-                    new.timestamp, new.kind, new.actor, handoff_pack(new.content, 'content'),
-                    handoff_pack(new.metadata, 'metadata'));
+                    new.timestamp, new.kind, new.actor, threadline_pack(new.content, 'content'),
+                    threadline_pack(new.metadata, 'metadata'));
             END;
             CREATE TRIGGER IF NOT EXISTS events_view_update INSTEAD OF UPDATE ON events BEGIN
                 UPDATE events_data SET id=new.id, session_id=new.session_id, source=new.source,
                     project=new.project, ordinal=new.ordinal, timestamp=new.timestamp, kind=new.kind,
                     actor=new.actor,
-                    content=CASE WHEN new.content IS old.content THEN content ELSE handoff_pack(new.content, 'content') END,
-                    metadata=CASE WHEN new.metadata IS old.metadata THEN metadata ELSE handoff_pack(new.metadata, 'metadata') END
+                    content=CASE WHEN new.content IS old.content THEN content ELSE threadline_pack(new.content, 'content') END,
+                    metadata=CASE WHEN new.metadata IS old.metadata THEN metadata ELSE threadline_pack(new.metadata, 'metadata') END
                 WHERE id=old.id;
             END;
             CREATE TRIGGER IF NOT EXISTS events_view_delete INSTEAD OF DELETE ON events BEGIN
@@ -949,19 +949,19 @@ class Journal:
         self.train_compression(table="events")
         with self.db:
             self.db.execute("ALTER TABLE events RENAME TO events_data")
-            self.db.execute("UPDATE events_data SET content=handoff_pack(content, 'content'), "
-                            "metadata=handoff_pack(metadata, 'metadata')")
+            self.db.execute("UPDATE events_data SET content=threadline_pack(content, 'content'), "
+                            "metadata=threadline_pack(metadata, 'metadata')")
 
     def compression_samples(self, table="events") -> dict:
         samples = {}
         for column in ("content", "metadata"):
             samples[column] = [row[0] for row in self.db.execute(
                 # Compressed rows were long text when stored, however small they are now.
-                f"SELECT handoff_inflate({column}) FROM {table} WHERE typeof({column})='blob' OR length({column}) >= ? "
+                f"SELECT threadline_inflate({column}) FROM {table} WHERE typeof({column})='blob' OR length({column}) >= ? "
                 f"ORDER BY random() LIMIT ?", (PACK_MIN_CHARS, DICTIONARY_SAMPLES))]
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='capture_archive'").fetchone():
             samples["archive"] = [row[0] for row in self.db.execute(
-                "SELECT handoff_inflate(payload) FROM capture_archive ORDER BY random() LIMIT ?", (DICTIONARY_SAMPLES,))]
+                "SELECT threadline_inflate(payload) FROM capture_archive ORDER BY random() LIMIT ?", (DICTIONARY_SAMPLES,))]
         elif self.db.execute("SELECT 1 FROM sqlite_master WHERE name='capture_records' AND type='table'").fetchone():
             samples["archive"] = [row[0] for row in self.db.execute(
                 "SELECT payload FROM capture_records ORDER BY random() LIMIT ?", (DICTIONARY_SAMPLES,))]
@@ -974,10 +974,10 @@ class Journal:
     def recompress(self):
         """Compress every stored value with the newest dictionaries and drop the unused ones."""
         with self.db:
-            self.db.execute("UPDATE events_data SET content=handoff_pack(handoff_inflate(content), 'content'), "
-                            "metadata=handoff_pack(handoff_inflate(metadata), 'metadata')")
+            self.db.execute("UPDATE events_data SET content=threadline_pack(threadline_inflate(content), 'content'), "
+                            "metadata=threadline_pack(threadline_inflate(metadata), 'metadata')")
             if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='capture_archive'").fetchone():
-                self.db.execute("UPDATE capture_archive SET payload=handoff_pack(handoff_inflate(payload), 'archive')")
+                self.db.execute("UPDATE capture_archive SET payload=threadline_pack(threadline_inflate(payload), 'archive')")
             keep = list(self.codec.latest.values())
             self.db.execute(f"DELETE FROM zstd_dicts WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
         self.codec.load(self.db)
@@ -995,7 +995,7 @@ class Journal:
     def compact(self) -> tuple[int, int]:
         """Move an old journal to the current layout and give free space back to the disk.
         Returns the file size in bytes before and after."""
-        from handoff_capture import initialize
+        from threadline_capture import initialize
         before = self.size()
         initialize(self.db)
         if self.train_compression():
@@ -1012,10 +1012,10 @@ class Journal:
     @property
     def meaning(self):
         """The meaning-search index, or None when its optional packages are not installed
-        or HANDOFF_MEANING=0 turns it off."""
+        or THREADLINE_MEANING=0 turns it off."""
         if self._meaning is None:
-            from handoff_meaning import MeaningIndex, available
-            self._meaning = MeaningIndex(self.path) if os.environ.get("HANDOFF_MEANING") != "0" and available() else False
+            from threadline_meaning import MeaningIndex, available
+            self._meaning = MeaningIndex(self.path) if os.environ.get("THREADLINE_MEANING") != "0" and available() else False
         return self._meaning or None
 
     @meaning.setter
@@ -1086,7 +1086,7 @@ class Journal:
         return [dict(row) | {"metadata": json.loads(row["metadata"])} for row in rows]
 
     def conversations(self, project: Path) -> list[dict]:
-        from handoff_capture import initialize
+        from threadline_capture import initialize
         initialize(self.db)
         result = []
         for row in self.db.execute("SELECT * FROM sessions WHERE project=? ORDER BY updated DESC,source,id",
@@ -1130,8 +1130,8 @@ class Journal:
         """Signs that an agent changed how it saves chats: the same message stored twice at the same time in one
         chat, and messages without a time from agents that always record one."""
         copies = self.db.execute("""SELECT count(*) FROM (SELECT 1 FROM events_data WHERE kind IN ('user_message','assistant_message')
-            AND timestamp <> '' AND length(trim(handoff_inflate(content))) > 20
-            GROUP BY source, session_id, kind, timestamp, handoff_inflate(content) HAVING count(*) > 1)""").fetchone()[0]
+            AND timestamp <> '' AND length(trim(threadline_inflate(content))) > 20
+            GROUP BY source, session_id, kind, timestamp, threadline_inflate(content) HAVING count(*) > 1)""").fetchone()[0]
         untimed = self.db.execute("""SELECT count(*) FROM events_data WHERE source IN ('claude','codex')
             AND kind IN ('user_message','assistant_message') AND (timestamp = '' OR timestamp IS NULL)""").fetchone()[0]
         return {"copies": copies, "untimed": untimed}
@@ -1296,7 +1296,7 @@ class Journal:
 
     def project_context(self, project: Path, token_budget=4000, client_source=None) -> dict:
         """All chats remain in scope. The budget limits what is shown, never what is retained."""
-        from handoff_decisions import note_for, track
+        from threadline_decisions import note_for, track
         chars = max(1000, min(int(token_budget), 32000)) * 4
         choices = self.conversations(project)
         activity = self.activity(project)
@@ -1364,7 +1364,7 @@ class Journal:
             return {"status": "selection_required" if matches else "not_found", "conversations": matches,
                     "instruction": "Select a source and session_id; do not guess which conversation to continue."}
         chosen = matches[0]
-        from handoff_decisions import track
+        from threadline_decisions import track
         ledger = track(self, project, chosen["source"], chosen["id"])
         preview = [{"id": item["id"], "kind": item["kind"], "status": item["status"],
                     "text": item["text"][:600], "text_truncated": len(item["text"]) > 600,
@@ -1591,9 +1591,9 @@ class Journal:
         )]
 
     def delete(self, project: Path, session_id: str | None = None) -> int:
-        from handoff_capture import initialize
+        from threadline_capture import initialize
         initialize(self.db)
-        from handoff_decisions import initialize as initialize_decisions
+        from threadline_decisions import initialize as initialize_decisions
         initialize_decisions(self.db)
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='typellm_cache'").fetchone():
             if session_id:
@@ -1609,11 +1609,11 @@ class Journal:
             params.append(session_id)
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='selected_conversations'").fetchone():
             self.db.execute(f"DELETE FROM selected_conversations WHERE {clause}", params)
-        from handoff_meaning import delete as delete_vectors
+        from threadline_meaning import delete as delete_vectors
         delete_vectors(self.db, project_value, session_id)
         ids = [row[0] for row in self.db.execute(f"SELECT id FROM events WHERE {clause}", params)]
         self.db.execute(f"DELETE FROM events WHERE {clause}", params)
-        from handoff_capture import delete_sources
+        from threadline_capture import delete_sources
         delete_sources(self.db, clause, params)
         for table in ("capture_sources", "capture_state", "capture_snapshots", "decision_annotations"):
             self.db.execute(f"DELETE FROM {table} WHERE {clause}", params)
@@ -1649,15 +1649,15 @@ class Journal:
         self.db.executescript("""
             CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(content, content='', contentless_delete=1);
             CREATE TRIGGER IF NOT EXISTS events_fts_insert AFTER INSERT ON events_data BEGIN
-                INSERT INTO events_fts(rowid, content) VALUES (new.rowid, handoff_inflate(new.content));
+                INSERT INTO events_fts(rowid, content) VALUES (new.rowid, threadline_inflate(new.content));
             END;
             CREATE TRIGGER IF NOT EXISTS events_fts_delete AFTER DELETE ON events_data BEGIN
                 DELETE FROM events_fts WHERE rowid=old.rowid;
             END;
             CREATE TRIGGER IF NOT EXISTS events_fts_update AFTER UPDATE OF content ON events_data
-            WHEN handoff_inflate(old.content) IS NOT handoff_inflate(new.content) BEGIN
+            WHEN threadline_inflate(old.content) IS NOT threadline_inflate(new.content) BEGIN
                 DELETE FROM events_fts WHERE rowid=old.rowid;
-                INSERT INTO events_fts(rowid, content) VALUES (new.rowid, handoff_inflate(new.content));
+                INSERT INTO events_fts(rowid, content) VALUES (new.rowid, threadline_inflate(new.content));
             END;
             -- Counts changes to each chat, so search can keep a chat's outline until the chat changes.
             CREATE TABLE IF NOT EXISTS chat_versions (project TEXT, source TEXT, session_id TEXT, version INTEGER,
@@ -1678,7 +1678,7 @@ class Journal:
             END;
         """)
         if not row:
-            self.db.execute("INSERT INTO events_fts(rowid, content) SELECT rowid, handoff_inflate(content) FROM events_data")
+            self.db.execute("INSERT INTO events_fts(rowid, content) SELECT rowid, threadline_inflate(content) FROM events_data")
             self.db.commit()
 
 
@@ -1741,7 +1741,7 @@ def overview(captured: dict, redact=lambda value: value) -> str:
         block("Latest agent response", last_agent),
         f"### Failed operations\n{len(failures)} captured",
         f"### File-change operations\n{len(changed)} captured",
-        "Exact history remains in the local journal and is available through the handoff MCP `search` and `evidence` tools.",
+        "Exact history remains in the local journal and is available through Threadline's `search_context` and `read_conversation` tools.",
     ])
 
 
@@ -1960,16 +1960,16 @@ def mcp_response(request: dict, journal: Journal) -> dict | None:
              "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "source": {"type": "string"}, "session_id": {"type": "string"}, "token_budget": {"type": "integer", "minimum": 1000, "maximum": 32000}, "refresh": {"type": "boolean"}}, "required": ["project"]}},
         ]}
     elif method == "prompts/list":
-        result = {"prompts": [{"name": "handoff-resume", "description": "Resume the latest work in this project.",
+        result = {"prompts": [{"name": "threadline-resume", "description": "Resume the latest work in this project.",
                                 "arguments": [{"name": "project", "required": True}]}]}
-    elif method == "prompts/get" and params.get("name") == "handoff-resume":
+    elif method == "prompts/get" and params.get("name") == "threadline-resume":
         project = params.get("arguments", {}).get("project", ".")
         result = {"description": "Resume previous coding-agent work",
                   "messages": [{"role": "user", "content": {"type": "text", "text": f"Call resume for {project}, verify the repository, explain the current state, and continue the latest unfinished request."}}]}
     elif method == "tools/call":
         name, args = params.get("name"), params.get("arguments", {})
         project, limit = Path(args.get("project", ".")), min(max(int(args.get("limit", 20)), 1), 200)
-        from handoff_capture import stored_report, summarize_report, synchronize
+        from threadline_capture import stored_report, summarize_report, synchronize
         if name == "resume" and args.get("refresh", True):
             synchronize(journal, project, Path.home())
             _mark_fresh(journal, project)
@@ -1989,7 +1989,7 @@ def mcp_response(request: dict, journal: Journal) -> dict | None:
                     if selected else journal.project_context(project, token_budget, getattr(journal, "client_source", None)))
             data["coverage"] = summarize_report(stored_report(journal, project))
             try:
-                from handoff import git_snapshot
+                from threadline import git_snapshot
                 state = git_snapshot(project)
                 data["git"] = {key: state[key] for key in ("branch", "commit", "fingerprint")}
                 data["git"]["status"] = state["status"][:800]

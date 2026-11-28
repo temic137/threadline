@@ -32,7 +32,7 @@ SEARCH_KINDS = ("user_message", "assistant_message")
 
 
 def thread_items(journal, chats: list[dict], everything: list[dict]) -> list[dict]:
-    from handoff_web.places import ending, last_request, title
+    from threadline_web.places import ending, last_request, title
     children: dict = {}
     for chat in everything:
         if chat["relationship"] == "child" and chat.get("parent_id"):
@@ -50,8 +50,8 @@ def thread_items(journal, chats: list[dict], everything: list[dict]) -> list[dic
 
 def place_summary(server, top: str, place: str = "") -> dict:
     """Everything the page shows for a project, or for one sub-project inside it."""
-    from handoff_sessions import _SMALL_TALK
-    from handoff_web.places import SEVERAL, last_exchanges
+    from threadline_sessions import _SMALL_TALK
+    from threadline_web.places import SEVERAL, last_exchanges
     journal, chats = server.journal, server.places.select(top, place)
     mains = [c for c in chats if c["relationship"] != "child"]
     # The newest exchanges across the newest chats, newest first. A chat continued in a new chat (after running out
@@ -81,7 +81,7 @@ TIMELINE_CHATS = 12
 
 def timeline(server, top: str, place: str = "") -> list[dict]:
     """The newest exchanges across the newest chats, oldest first, for the page to group into stretches of work."""
-    from handoff_web.places import last_exchanges
+    from threadline_web.places import last_exchanges
     mains = [c for c in server.places.select(top, place) if c["relationship"] != "child"][:TIMELINE_CHATS]
     # A chat continued in a new chat repeats its last request there; keep one copy, the one with the reply.
     found: dict = {}
@@ -99,7 +99,7 @@ DAY_HOURS = 30
 
 def day(server) -> list[dict]:
     """Every project worked on in the last day of activity, with its exchanges from then, newest project first."""
-    from handoff_web.places import _epoch
+    from threadline_web.places import _epoch
     tops = server.places.tree()
     newest = _epoch(tops[0]["updated"]) if tops else 0
     recent = [node for node in tops if newest - _epoch(node["updated"]) <= DAY_HOURS * 3600]
@@ -116,7 +116,7 @@ def day(server) -> list[dict]:
 def search(server, top: str, query: str, limit: int = 20) -> list[dict]:
     """Word search over what people and agents said (not tool output) in a project and the projects inside it."""
     import re
-    from handoff_web.places import title
+    from threadline_web.places import title
     journal = server.journal
     terms = [t.lower() for t in re.findall(r"[\w./:-]+", query) if len(t) > 1]
     results = []
@@ -139,7 +139,7 @@ def search(server, top: str, query: str, limit: int = 20) -> list[dict]:
 
 def save_summary(server, top: str, place: str, text, method) -> dict:
     """Keep the summary the page showed, so the next agent's resume starts from where you stopped."""
-    from handoff_decisions import save_note
+    from threadline_decisions import save_note
     chats = server.places.select(top, place)
     if place and not chats:
         raise ValueError("Unknown place")
@@ -161,7 +161,7 @@ class Server(HTTPServer):
     @property
     def places(self):
         if self._places is None:
-            from handoff_web.places import Places
+            from threadline_web.places import Places
             self._places = Places(self.journal)
         return self._places
 
@@ -169,7 +169,7 @@ class Server(HTTPServer):
     def journal(self):
         # Opened by the thread that answers requests: SQLite connections stay in the thread that made them.
         if self._journal is None:
-            from handoff_sessions import Journal
+            from threadline_sessions import Journal
             self._journal = Journal(self.db_path)
         return self._journal
 
@@ -185,7 +185,7 @@ class Server(HTTPServer):
 
     def refresh(self, top: str):
         """Save chats written since the last look, at most once a minute per project (and the projects inside it)."""
-        from handoff_capture import synchronize
+        from threadline_capture import synchronize
         for home in sorted({c["home"] for c in self.places.select(top)}) or [top]:
             if time.monotonic() - self.synced.get(home, -1e9) < REFRESH_SECONDS:
                 continue
@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 offset = max(0, int(arg("offset", "0")))
                 return self._json(200, {"thread": thread_items(server.journal, mains[offset:offset + 20], chats)})
             if name == "api/chat":
-                from handoff_web.places import last_exchanges
+                from threadline_web.places import last_exchanges
                 chat = server.places.chat(self._home(arg("home")), arg("source"), arg("id"))
                 if not chat:
                     raise ValueError("Unknown chat")

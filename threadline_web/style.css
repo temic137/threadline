@@ -188,14 +188,14 @@ footer.site a:hover { color: var(--text); }
 .agent-tag .knot { width: 7px; height: 7px; margin: 0 5px 1px 1px; box-shadow: none; vertical-align: middle; }
 
 .thread { list-style: none; margin: 0 0 14px; padding: 0; }
-.thread-item, .handoff { position: relative; }
+.thread-item, .pickup { position: relative; }
 /* The line: from this chat's knot down to the next (older) one, fading into that agent's color. */
 .thread-item::before { content: ""; position: absolute; left: 12px; top: 22px; bottom: 0; width: 2px; border-radius: 2px;
   background: linear-gradient(var(--c), var(--next)); opacity: .75; }
 .thread-item:not(.first)::after { content: ""; position: absolute; left: 12px; top: 0; height: 22px; width: 2px; background: var(--c); opacity: .75; }
 .thread-item.last::before { display: none; }
-.handoff { padding: 2px 0 2px 32px; font-size: 11.5px; color: var(--faint); font-style: italic; }
-.handoff::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 2px; background: linear-gradient(var(--c), var(--next)); opacity: .75; }
+.pickup { padding: 2px 0 2px 32px; font-size: 11.5px; color: var(--faint); font-style: italic; }
+.pickup::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 2px; background: linear-gradient(var(--c), var(--next)); opacity: .75; }
 .chat-head { position: relative; z-index: 1; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 14px; align-items: start; width: 100%; padding: 13px 4px;
   border: 0; background: none; text-align: left; }
 .chat-head:hover b { color: var(--accent); }

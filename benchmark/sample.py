@@ -12,10 +12,10 @@ for root in (home / ".codex" / "sessions", home / ".codex" / "archived_sessions"
 for path in (home / ".claude" / "projects").rglob("*.jsonl"):
     raw_ids.add(path.stem)
 
-db = sqlite3.connect(home / ".handoff" / "handoff.db")
+db = sqlite3.connect(home / ".threadline" / "threadline.db")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from handoff_sessions import Codec
-Codec(home / ".handoff" / "handoff.db", db).register(db)
+from threadline_sessions import Codec
+Codec(home / ".threadline" / "threadline.db", db).register(db)
 skip = ("<", "The following is the Codex", "This session is being continued", "[", "#", "Base directory")
 rows = db.execute("""SELECT project, source, session_id, id, ordinal, timestamp, content FROM events
                      WHERE kind='user_message' AND source IN ('codex','claude')""").fetchall()

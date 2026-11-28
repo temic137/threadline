@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "public": "handoff_web",
+    "public": "threadline_web",
     "cleanUrls": true,
     "ignore": [
       "**/*.py",

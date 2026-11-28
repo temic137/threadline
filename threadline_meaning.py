@@ -1,6 +1,6 @@
 """Search by meaning: finds messages that answer a question even when they use other words.
 
-Optional. It needs `pip install handoff[meaning]` (fastembed, which downloads the 90 MB
+Optional. It needs `pip install threadline[meaning]` (fastembed, which downloads the 90 MB
 all-MiniLM-L6-v2 model once). Without it, search uses words only.
 
 Messages are cut into passages and each passage gets a vector, stored in the journal.
@@ -94,7 +94,7 @@ class MeaningIndex:
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.db_path, timeout=10)
         db.execute("PRAGMA busy_timeout=10000")
-        from handoff_sessions import Codec
+        from threadline_sessions import Codec
         Codec(self.db_path, db).register(db)  # The events view reads compressed text.
         initialize(db)
         return db
@@ -162,7 +162,7 @@ class MeaningIndex:
         running = self._threads.get(key)
         if running and running.is_alive():
             return False
-        thread = threading.Thread(target=self._index_quietly, args=(project,), daemon=True, name="handoff-meaning")
+        thread = threading.Thread(target=self._index_quietly, args=(project,), daemon=True, name="threadline-meaning")
         self._threads[key] = thread
         thread.start()
         return True

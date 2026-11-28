@@ -10,8 +10,8 @@ from contextlib import closing
 
 import zstandard
 
-from handoff_agents import cline_conversations, gemini_conversations, opencode_conversations, vscode_conversations
-from handoff_sessions import (
+from threadline_agents import cline_conversations, gemini_conversations, opencode_conversations, vscode_conversations
+from threadline_sessions import (
     ALL_SOURCES,
     READERS, REDACTION_VERSION, candidate_meta, candidate_paths, make_event, read_cursor, read_jsonl, redact,
     sanitize_session, sanitize_value, session, text_of, zed_events, zed_folders, zed_thread_json,
@@ -186,7 +186,7 @@ def delete_sources(db, clause, params):
 
 
 def initialize(db):
-    """Prepare the capture tables on a Journal connection (it provides handoff_pack/handoff_inflate)."""
+    """Prepare the capture tables on a Journal connection (it provides threadline_pack/threadline_inflate)."""
     # Paths and chat ids are stored once in capture_sources; the archive is compressed. The old
     # capture_records and capture_event_links names stay readable as views.
     db.executescript("""
@@ -219,7 +219,7 @@ def initialize(db):
     db.executescript("""
         CREATE VIEW IF NOT EXISTS capture_records AS
             SELECT s.project, s.source, s.session_id, s.location, a.record_key, a.digest,
-                   handoff_inflate(a.payload) AS payload, a.redacted
+                   threadline_inflate(a.payload) AS payload, a.redacted
             FROM capture_archive a JOIN capture_sources s ON s.id=a.src;
         CREATE VIEW IF NOT EXISTS capture_event_links AS
             SELECT s.project, s.source, s.session_id, s.location, l.event_id
@@ -241,7 +241,7 @@ def migrate_archive(db):
                                SELECT DISTINCT project,source,session_id,location FROM {old}""")
         if "capture_records" in tables:
             db.execute("""INSERT OR IGNORE INTO capture_archive
-                          SELECT s.id, r.record_key, r.digest, handoff_pack(r.payload, 'archive'), r.redacted
+                          SELECT s.id, r.record_key, r.digest, threadline_pack(r.payload, 'archive'), r.redacted
                           FROM capture_records r JOIN capture_sources s USING(project,source,session_id,location)""")
             db.execute("DROP TABLE capture_records")
         if "capture_event_links" in tables:
@@ -283,11 +283,11 @@ def scrub_journal(db):
             if table not in tables:
                 continue
             packed = table in PACKED_COLUMNS
-            reads = ",".join(f"handoff_inflate({c})" if packed else c for c in columns)
+            reads = ",".join(f"threadline_inflate({c})" if packed else c for c in columns)
             for rowid, *values in db.execute(f"SELECT rowid,{reads} FROM {table}").fetchall():
                 cleaned = [cleaned_value(column, value) for column, value in zip(columns, values)]
                 if cleaned != values:
-                    assignment = ",".join(f"{c}=handoff_pack(?, '{PACKED_COLUMNS[table][c]}')" if packed else c + "=?"
+                    assignment = ",".join(f"{c}=threadline_pack(?, '{PACKED_COLUMNS[table][c]}')" if packed else c + "=?"
                                           for c in columns)
                     db.execute(f"UPDATE {table} SET {assignment} WHERE rowid=?", (*cleaned, rowid))
         db.execute("INSERT OR REPLACE INTO journal_meta VALUES ('redaction_version',?)", (str(REDACTION_VERSION),))
@@ -526,7 +526,7 @@ def review_stub(content):
 def slim_session(db, project, source, session_id):
     """Shorten review requests and repeated tool output of one chat in place. Event ids stay the
     same, so later captures recognize the rows. Running it again changes nothing. Returns rows changed."""
-    rows = db.execute("SELECT rowid, id, kind, handoff_inflate(content) FROM events_data WHERE project=? AND source=? "
+    rows = db.execute("SELECT rowid, id, kind, threadline_inflate(content) FROM events_data WHERE project=? AND source=? "
                       "AND session_id=? ORDER BY timestamp, ordinal, rowid", (project, source, session_id)).fetchall()
     first, changes = {}, []
     for rowid, event_id, kind, content in rows:
@@ -551,7 +551,7 @@ def slim_session(db, project, source, session_id):
         if new is not None and new != content:
             changes.append((new, rowid, event_id))
     if changes:
-        db.executemany("UPDATE events_data SET content=handoff_pack(?, 'content') WHERE rowid=?",
+        db.executemany("UPDATE events_data SET content=threadline_pack(?, 'content') WHERE rowid=?",
                        [(new, rowid) for new, rowid, _ in changes])
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='meaning_done'").fetchone():
             # Their meaning vectors described the old text; they are made again from the new text.
@@ -1016,7 +1016,7 @@ def synchronize(journal, project, home, source="auto", selected=None, reread=Fal
                     for key, payload, record_digest, redacted in clean_rows:
                         details["redacted_records"] += int(redacted)
                         manifest.append([key, record_digest])
-                        inserted = journal.db.execute("INSERT OR IGNORE INTO capture_archive VALUES (?,?,?,handoff_pack(?, 'archive'),?)",
+                        inserted = journal.db.execute("INSERT OR IGNORE INTO capture_archive VALUES (?,?,?,threadline_pack(?, 'archive'),?)",
                                                       (src, key, record_digest, payload, int(redacted)))
                         new_records += inserted.rowcount
                     if not conflict and details["status"] != "unchanged" and not any("Normalization failed" in gap for gap in gaps):
@@ -1031,7 +1031,7 @@ def synchronize(journal, project, home, source="auto", selected=None, reread=Fal
                         journal.import_session(captured, commit=False)
                         slim_session(journal.db, str(project), kind, sid)
                         # An event read before keeps its id, but may now belong in a different place.
-                        journal.db.executemany("UPDATE events_data SET metadata=handoff_pack(?, 'metadata') WHERE id=?",
+                        journal.db.executemany("UPDATE events_data SET metadata=threadline_pack(?, 'metadata') WHERE id=?",
                                                [(json.dumps(e["metadata"], ensure_ascii=False), e["id"]) for e in captured["events"]])
                         journal.db.execute("DELETE FROM capture_links WHERE src=?", (src,))
                         journal.db.executemany("INSERT OR IGNORE INTO capture_links VALUES (?,?)",

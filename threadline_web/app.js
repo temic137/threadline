@@ -288,7 +288,7 @@ function threadRow(chat) {
 // Color each stretch of the line, and mark where the work passed from one agent to another: the next chat in the same
 // sub-project was in a different agent. Chats about different sub-projects are separate work, so no note is drawn.
 function drawThread(list) {
-  list.querySelectorAll(".handoff").forEach((node) => node.remove());
+  list.querySelectorAll(".threadline").forEach((node) => node.remove());
   const rows = [...list.querySelectorAll(".thread-item")];
   rows.forEach((row, i) => {
     const older = rows[i + 1];
@@ -297,7 +297,7 @@ function drawThread(list) {
     row.classList.toggle("first", i === 0);
     row.classList.toggle("last", !older);
     if (older && older.dataset.source !== row.dataset.source && older.dataset.place === row.dataset.place) {
-      const mark = el("li", { class: "handoff", "aria-hidden": "true",
+      const mark = el("li", { class: "pickup", "aria-hidden": "true",
         style: `--c:${agentColor(row.dataset.source)};--next:${agentColor(older.dataset.source)}` },
         agentName(row.dataset.source), " picked up from ", agentName(older.dataset.source));
       row.after(mark);

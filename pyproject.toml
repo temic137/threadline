@@ -13,17 +13,14 @@ requires-python = ">=3.9"
 dependencies = ["zstandard>=0.22"]
 
 [project.optional-dependencies]
-# Kept so existing "handoff[zstd]" installs still work.
-zstd = []
 # Search by meaning as well as words; downloads the 90 MB all-MiniLM-L6-v2 model once.
 meaning = ["fastembed>=0.4", "numpy>=1.24"]
 
 [project.scripts]
-threadline = "handoff:main"
-handoff = "handoff:main"  # The name before Threadline; kept so existing setups keep working.
+threadline = "threadline:main"
 
 [tool.setuptools]
-py-modules = ["handoff", "handoff_sessions", "handoff_capture", "handoff_decisions", "handoff_meaning", "handoff_agents"]
-packages = ["handoff_web"]
-package-data = { handoff_web = ["*.html", "*.js", "*.css", "*.json"] }
+py-modules = ["threadline", "threadline_sessions", "threadline_capture", "threadline_decisions", "threadline_meaning", "threadline_agents"]
+packages = ["threadline_web"]
+package-data = { threadline_web = ["*.html", "*.js", "*.css", "*.json"] }
 

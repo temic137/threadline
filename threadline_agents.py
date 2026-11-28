@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from handoff_sessions import make_event, read_jsonl, session, text_of, text_or
+from threadline_sessions import make_event, read_jsonl, session, text_of, text_or
 
 SKIPPABLE = (AttributeError, TypeError, KeyError, ValueError)
 

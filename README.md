@@ -3,7 +3,7 @@
 Open any coding agent in a project and continue as if you never left. Threadline keeps one
 local, searchable history of your coding agents' chats, so the next agent can ask "where did
 we stop?" and get a short, accurate answer with your latest request first. No choosing chats
-or IDs. Formerly called Handoff; the `handoff` command still works.
+or IDs.
 
 Agents it reads: Claude Code, Codex, Cursor, Zed, GitHub Copilot (VS Code and CLI), Gemini CLI,
 Cline, Roo Code, Kilo Code (extension and CLI), OpenCode and Muse Code. Cline's newest session
@@ -25,7 +25,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://threadline-409ee.web.app/inst
 
 The installer gets [uv](https://docs.astral.sh/uv/) if it is missing, installs Threadline, and
 runs `threadline setup`, which connects every coding agent it finds. Existing agent settings are
-backed up once with a `.handoff.bak` suffix, and other MCP servers are kept. Set
+backed up once with a `.threadline.bak` suffix, and other MCP servers are kept. Set
 `THREADLINE_LITE=1` for a smaller install with words-only search. Check everything with
 `threadline doctor`.
 
@@ -71,7 +71,7 @@ they are left out, and the page says so.
 ## Search quality
 
 Search combines word matching (SQLite FTS5) with search by meaning (a small local model,
-all-MiniLM-L6-v2, 90 MB, downloaded once). Set `HANDOFF_MEANING=0` to turn meaning search off.
+all-MiniLM-L6-v2, 90 MB, downloaded once). Set `THREADLINE_MEANING=0` to turn meaning search off.
 
 - **It returns the answer, not a pointer:** the passage inside a long message that answers the
   question, so the agent rarely has to open the chat.
@@ -95,7 +95,7 @@ threadline doctor                 Check everything and say how to fix each probl
 threadline uninstall              Remove Threadline's entries, hook and notes (history is kept)
 ```
 
-History lives in `~/.handoff/handoff.db`. Original agent sessions are only read, never changed.
+History lives in `~/.threadline/threadline.db`. Original agent sessions are only read, never changed.
 `threadline delete --project PATH --yes` deletes one project's history.
 
 ## Limits

@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 LIMIT = 24000
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-PYTHON = str(Path.home() / ".handoff" / "venv" / "bin" / "python")
+PYTHON = str(Path.home() / ".threadline" / "venv" / "bin" / "python")
 
 
 def distinct(ids):
@@ -39,7 +39,7 @@ def windows_path(project):
 def threadline(question, query, meaning="1"):
     out = subprocess.run([PYTHON, str(HERE / "mcp_search.py"), question["project"], query],
                          capture_output=True, text=True, cwd=REPO, timeout=300,
-                         env={**os.environ, "HANDOFF_MEANING": meaning}).stdout
+                         env={**os.environ, "THREADLINE_MEANING": meaning}).stdout
     data = json.loads(out)
     ids = [r.get("session_id") for r in data.get("results", [])] + [c.get("session_id") for c in data.get("matching_chats", [])]
     return distinct(ids), out
@@ -151,5 +151,5 @@ def main():
 
 
 if __name__ == "__main__":
-    os.environ.setdefault("HANDOFF_MEANING", "1")
+    os.environ.setdefault("THREADLINE_MEANING", "1")
     main()

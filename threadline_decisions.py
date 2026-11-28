@@ -19,7 +19,7 @@ ASKS_THE_AGENT = re.compile(r"(?i)\b(?:tell|show|give) me\b|\bwhere (?:we|i|you)
 
 def clauses(text):
     """Do not treat code blocks, block quotes, client context or terminal pastes as decisions."""
-    from handoff_sessions import visible_text
+    from threadline_sessions import visible_text
     text = re.split(r"(?m)(?:^|\s)PS [A-Za-z]:\\", visible_text(text))[0]
     in_code = False
     for line in text.splitlines():
@@ -57,7 +57,7 @@ def decision_id(source, session_id, kind, quote, event_id):
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS decision_annotations (
         id TEXT PRIMARY KEY, project TEXT, source TEXT, session_id TEXT, payload TEXT)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS handoff_notes (
+    db.execute("""CREATE TABLE IF NOT EXISTS threadline_notes (
         project TEXT, place TEXT, text TEXT, method TEXT, through TEXT, written TEXT, PRIMARY KEY (project, place))""")
 
 
@@ -69,14 +69,14 @@ def save_note(journal, project, place, text, method, through):
     """Keep the page's "where you stopped" summary, so the next agent's resume starts from it."""
     from datetime import datetime, timezone
 
-    from handoff_sessions import redact
+    from threadline_sessions import redact
     if not isinstance(text, str) or not text.strip():
         raise ValueError("The note is empty")
     if method not in WRITERS:
         raise ValueError("Unknown note writer")
     initialize(journal.db)
     clean = redact(re.sub(r"\[\[(.+?)\]\]", r"\1", text.strip()))[:NOTE_CHARS]
-    journal.db.execute("INSERT OR REPLACE INTO handoff_notes VALUES (?,?,?,?,?,?)",
+    journal.db.execute("INSERT OR REPLACE INTO threadline_notes VALUES (?,?,?,?,?,?)",
                        (str(Path(project).resolve()), place or "", clean, method, through or "", datetime.now(timezone.utc).isoformat()))
     journal.db.commit()
     return {"saved": True}
@@ -86,7 +86,7 @@ def note_for(journal, project, newest_activity=""):
     """The summary written for this project, or for the sub-project this folder is, with whether newer work came after it."""
     initialize(journal.db)
     key = str(Path(project).resolve())
-    rows = journal.db.execute("SELECT project, place, text, method, through, written FROM handoff_notes "
+    rows = journal.db.execute("SELECT project, place, text, method, through, written FROM threadline_notes "
                               "WHERE project=? OR (place != '' AND project || '/' || place = ?) ORDER BY written DESC", (key, key)).fetchall()
     if not rows:
         return None
@@ -179,7 +179,7 @@ def annotate(journal, project, source, session_id, kind, text, evidence, superse
             "kind": kind, "text": text, "source": source, "session_id": session_id,
             "status": "agent_interpretation", "method": method, "evidence": evidence,
             "supersedes": supersedes or [], "conflicts_with": conflicts_with or []}
-    from handoff_sessions import sanitize_value
+    from threadline_sessions import sanitize_value
     item = sanitize_value(item)
     journal.db.execute("INSERT OR REPLACE INTO decision_annotations VALUES (?,?,?,?,?)",
                        (item["id"], str(project.resolve()), source, session_id, json.dumps(item)))
