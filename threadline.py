@@ -1223,6 +1223,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             forget_history(default_db.parent, options.delete_history, options.keep_history)
             print("\nTo remove the program itself, run: uv tool uninstall threadline")
+            print("\nGemini Nano, if Chrome downloaded it, belongs to Chrome, not Threadline: Chrome's own features")
+            print("and other sites use it too, so it stays. To remove it, open chrome://flags, set")
+            print("'Enables optimization guide on device' to Disabled and restart Chrome.")
         return result
     if argv and argv[0] == "doctor":
         command = argparse.ArgumentParser(prog="threadline doctor")

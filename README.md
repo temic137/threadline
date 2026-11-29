@@ -97,6 +97,8 @@ threadline uninstall              Remove Threadline's entries, hook and notes (h
 
 History lives in `~/.threadline/threadline.db`. Original agent sessions are only read, never changed.
 `threadline delete --project PATH --yes` deletes one project's history.
+Uninstalling leaves Gemini Nano in place: it belongs to Chrome, and Chrome's own features and other sites use it too.
+To remove it, open `chrome://flags`, set "Enables optimization guide on device" to Disabled and restart Chrome.
 
 ## Limits
 
