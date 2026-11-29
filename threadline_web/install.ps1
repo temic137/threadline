@@ -22,7 +22,12 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 
 Write-Host "Installing Threadline..."
 uv tool install --force --python 3.13 $package
-uv tool update-shell 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Threadline could not be installed (uv exited with $LASTEXITCODE)." }
+# uv writes notes such as "already in PATH" to stderr, and Windows PowerShell turns redirected stderr
+# into an error that would stop this script before setup.
+$ErrorActionPreference = "Continue"
+uv tool update-shell *> $null
+$ErrorActionPreference = "Stop"
 $bin = Join-Path (uv tool dir --bin) "threadline.exe"
 
 if ($env:THREADLINE_NO_SETUP -ne "1") {

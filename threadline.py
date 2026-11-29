@@ -589,7 +589,9 @@ def configure(action: str, home: Path) -> int:
         print(f"  {', '.join(manual)}: ask \"where did we stop?\" in a new chat.")
     global LAST_STEP
     LAST_STEP = (f"\nLast step: quit and reopen {_names(connected)} so {'they load' if len(connected) > 1 else 'it loads'} Threadline. There is nothing else to run."
-                 if connected else "\nNo coding agents were found. Install one, then run: threadline setup")
+                 if connected else "\nClaude Code was found, but not its 'claude' command. Install it, then run: threadline setup"
+                 if any(ok and name == "Claude Code" for name, ok, _ in automatic)
+                 else "\nNo coding agents were found. Install one, then run: threadline setup")
     return 0 if connected else 1
 
 
