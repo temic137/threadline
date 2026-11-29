@@ -85,6 +85,9 @@ class MeaningIndex:
         self._cache: dict = {}  # project -> (last rowid, ids, starts, matrix)
         self._threads: dict = {}
         self._vector_lock = threading.Lock()
+        self._start_lock = threading.Lock()
+        self._everything = None  # The thread that indexes every project, see index_everything_in_background.
+        self._busy = set()  # Projects being indexed right now.
 
     def embedder(self):
         if self._embedder is None:
@@ -157,27 +160,81 @@ class MeaningIndex:
         return added
 
     def index_in_background(self, project: Path) -> bool:
-        """Start indexing on a thread unless it is already running for this project."""
+        """Start indexing on a thread, this project first, unless it is already running."""
         key = str(Path(project).resolve())
-        running = self._threads.get(key)
-        if running and running.is_alive():
-            return False
-        thread = threading.Thread(target=self._index_quietly, args=(project,), daemon=True, name="threadline-meaning")
-        self._threads[key] = thread
-        thread.start()
-        return True
+        with self._start_lock:
+            running = self._threads.get(key)
+            if (running and running.is_alive()) or key in self._busy:
+                return False
+            thread = threading.Thread(target=self._index_quietly, args=(project,), daemon=True, name="threadline-meaning")
+            self._threads[key] = thread
+            thread.start()
+            return True
 
     def _index_quietly(self, project):
         try:
-            self.embedder()  # Loading the model and vectors here spares the next search the wait.
-            self._vectors(str(Path(project).resolve()))
-            self.index(project)
+            with machine_lock(self.db_path.parent / "meaning.lock") as held:
+                self.embedder()  # Loading the model and vectors here spares the next search the wait.
+                self._vectors(str(Path(project).resolve()))
+                if held:  # Another Threadline process is indexing; it covers this project too.
+                    self._index_marked(project)
         except Exception:  # A failed background run must not break the server; search keeps using words.
             pass
 
+    def index_everything_in_background(self, first=None, delay=0.0, every=600.0) -> bool:
+        """Index every project on one thread, `first` and then the most recently active, and look
+        again for new messages every `every` seconds while this process runs. Only one Threadline
+        process on the computer indexes at a time, so several open agents do not repeat the work."""
+        with self._start_lock:
+            if self._everything and self._everything.is_alive():
+                return False
+            self._everything = threading.Thread(target=self._index_everything, args=(first, delay, every),
+                                                daemon=True, name="threadline-meaning-all")
+            self._everything.start()
+            return True
+
+    def _index_everything(self, first, delay, every):
+        time.sleep(delay)
+        while True:
+            try:
+                with machine_lock(self.db_path.parent / "meaning.lock") as held:
+                    if held:
+                        for project in self.projects(first):
+                            self._index_marked(project)
+            except Exception:  # Search keeps using words; the next pass tries again.
+                pass
+            if not every:
+                return
+            time.sleep(every)
+
+    def _index_marked(self, project):
+        key = str(Path(project).resolve())
+        self._busy.add(key)
+        try:
+            self.index(project)
+        finally:
+            self._busy.discard(key)
+
+    def projects(self, first=None) -> list[str]:
+        """Projects in the journal, `first` and then the most recently active."""
+        db = self._connect()
+        try:
+            found = [row[0] for row in db.execute("SELECT project FROM sessions GROUP BY project ORDER BY max(updated) DESC")]
+        except sqlite3.OperationalError:  # A journal with no chats yet.
+            found = []
+        finally:
+            db.close()
+        if first is not None:
+            key = str(Path(first).resolve())
+            if key in found:
+                found.remove(key)
+                found.insert(0, key)
+        return found
+
     def indexing(self, project: Path) -> bool:
-        thread = self._threads.get(str(Path(project).resolve()))
-        return bool(thread and thread.is_alive())
+        key = str(Path(project).resolve())
+        thread = self._threads.get(key)
+        return key in self._busy or bool(thread and thread.is_alive())
 
     def _vectors(self, key: str):
         with self._vector_lock:  # The background indexer and a search may load at the same time.
@@ -217,6 +274,41 @@ class MeaningIndex:
                     break
         return [(event_id, start, score) for event_id, (start, score) in best.items()]
 
+
+
+class machine_lock:
+    """Held by one process on the computer at a time; `with machine_lock(path) as held` never waits."""
+
+    def __init__(self, path: Path):
+        self.path, self.file, self.held = Path(path), None, False
+
+    def __enter__(self) -> bool:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.file = open(self.path, "a+")
+            if os.name == "nt":
+                import msvcrt
+                self.file.seek(0)
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.held = True
+        except OSError:
+            self.held = False
+        return self.held
+
+    def __exit__(self, *exc):
+        if self.file:
+            if self.held and os.name == "nt":
+                import msvcrt
+                try:
+                    self.file.seek(0)
+                    msvcrt.locking(self.file.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+            self.file.close()  # Closing releases the lock on macOS and Linux.
+        return False
 
 
 def delete(db: sqlite3.Connection, project: str, session_id=None):

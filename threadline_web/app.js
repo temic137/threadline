@@ -377,7 +377,7 @@ function summaryPrompt(data) {
   return `You help a developer pick up their work in the project "${data.name}", done with AI coding agents.
 Write 2 or 3 short sentences in second person ("You were ...") saying where the work stopped: what was being done and what is unfinished or next.
 The exchanges are in time order and the LAST one is the newest: describe that one. Earlier exchanges are only background; never present older work as current, and never call something next if a later exchange shows it was done.
-Wrap the single most important unfinished thing in [[double brackets]]. Plain words. No greeting, no list, no markdown.
+Wrap the single most important unfinished thing in [[double brackets]]. Plain words. No greeting, no list, no markdown. Never write "we", "our" or "I". Write complete, grammatical sentences.
 
 Latest exchanges, oldest first (the last one is where the work is now):
 ${exchanges || "(none)"}
@@ -386,7 +386,7 @@ The developer's last message: ${clip(data.latest_request?.text, 400) || "(none)"
 }
 
 function summaryText(text) {
-  let clean = text.replace(/\*\*|__|^#+\s*/gm, "").trim();
+  let clean = notWe(text.replace(/\*\*|__|^#+\s*/gm, "").trim());
   // While it's still being written: close an open [[ so the underline shows, and hide a half-typed bracket.
   clean = clean.replace(/(?<![[\]])[[\]]$/, "");
   if ((clean.match(/\[\[/g) || []).length > (clean.match(/\]\]/g) || []).length) clean += "]]";
@@ -489,10 +489,14 @@ function partial(text, name) {
   try { return JSON.parse(`"${match[1].replace(/\\+$/, "")}"`); } catch { return match[1]; }
 }
 
+// "We" from a small model means you and the agent together, however it's told; the page talks to you.
+const notWe = (text) => text.replace(/\b([Ww]e)('re|'ve|'d|'ll)?\b/g, (_, we, rest) => (we === "We" ? "You" : "you") + (rest || ""))
+  .replace(/\b([Oo]ur)\b/g, (our) => (our === "Our" ? "Your" : "your"));
+
 // Small models drift into "the developer" and "the agent" however they're asked. This is about you, and the agent
 // has a name.
 function voice(text, agent) {
-  return text.replace(/\b(?:the|a) (?:developer|user)'s\b/gi, "your").replace(/\b(?:the|a) (?:developer|user)\b/gi, "you")
+  return notWe(text).replace(/\b(?:the|a) (?:developer|user)'s\b/gi, "your").replace(/\b(?:the|a) (?:developer|user)\b/gi, "you")
     .replace(/\b(?:the|an?) (?:AI )?(?:coding )?(?:agent|assistant)\b/gi, agent).replace(/^\s*(\w)/, (c) => c.toUpperCase());
 }
 
@@ -515,7 +519,7 @@ function cardPrompt(chat, exchanges) {
 Answer in JSON:
 "title": 3 to 7 words naming the work, like a commit title.
 "done": one sentence of at most 20 words on what happened, saying who did it and naming the concrete things (files, features, numbers). Shape it like "You had ${agent} <do something> in <file>." or "${agent} <did something> after you <asked something>."
-Use only what the chat says. Plain words.
+Use only what the chat says. Plain words. Never write "we", "our" or "I". Write complete, grammatical sentences.
 
 The chat started with: ${clip(chat.title, 300)}
 
@@ -576,7 +580,7 @@ function stretchPrompt(items) {
 Answer in JSON:
 "title": 3 to 7 words naming the work, like a commit title.
 "what": one sentence of at most 20 words, in the past tense, on the main thing that happened, saying who did it and naming the concrete things (files, features, numbers). Shape it like "You and <agent> <did something>." or "You decided <something>, and <agent> <did something>."
-Use only what the exchanges say. Plain words.
+Use only what the exchanges say. Plain words. Never write "we", "our" or "I". Write complete, grammatical sentences.
 
 The exchanges, oldest first:
 ${said(items, 250, 350)}`;
@@ -655,7 +659,7 @@ function headlinePrompt(rows, when) {
 ${lines.join("\n\n")}
 
 Answer in JSON:
-"headline": two sentences, at most 40 words, recapping the day for the developer: where most of the work went and the main things that got done, naming them. When you name an agent, use the one listed for that work. Talk to the developer as "you"; never say "we" or "I". Plain and warm, with no greeting and no exclamation marks.`;
+"headline": two sentences, at most 40 words, recapping the day for the developer: where most of the work went and the main things that got done, naming them. When you name an agent, use the one listed for that work. Talk to the developer as "you"; never say "we", "our" or "I". Complete, grammatical sentences, plain and warm, with no greeting and no exclamation marks.`;
 }
 
 async function openDay() {

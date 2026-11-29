@@ -1942,11 +1942,17 @@ def _mark_fresh(journal, project: Path):
 
 def mcp_response(request: dict, journal: Journal) -> dict | None:
     request_id, method, params = request.get("id"), request.get("method"), request.get("params", {})
-    if method == "notifications/initialized":
+    if method == "notifications/initialized" or (request_id is None and str(method).startswith("notifications/")):
         return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": request_id, "result": {}}
     if method == "initialize":
         client = str((params.get("clientInfo") or {}).get("name", "")).lower()
         journal.client_source = next((name for name in _CLIENT_SOURCES if name in client), None)
+        if getattr(journal, "auto_refresh", False) and journal.meaning:
+            # Agents seldom call tools once the start-of-chat brief is loaded, so indexing starts with
+            # the connection, after the agent has finished starting up.
+            journal.meaning.index_everything_in_background(first=Path.cwd(), delay=20)
         result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                   "capabilities": {"tools": {}, "prompts": {}},
                   "serverInfo": {"name": "threadline", "version": "0.4.0"},

@@ -8,6 +8,7 @@ Gemini writes the "where you stopped" summary, which is also handed to your next
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 import webbrowser
@@ -66,7 +67,6 @@ def place_summary(server, top: str, place: str = "") -> dict:
                 found[key] = x
     recent = sorted(found.values(), key=lambda x: x["timestamp"] or "", reverse=True)[:5]
     asked = next((x for x in recent if x["user"] and not _SMALL_TALK.fullmatch(x["user"].strip())), None)
-    ids = {(c["source"], c["id"]) for c in mains}
     name = Path(top).name or top
     label = name if not place else f"{name} / {'Across several' if place == SEVERAL else place}"
     return {"project": top, "place": place, "name": label.split(" / ")[-1], "label": label, "chats": len(mains),
@@ -114,24 +114,41 @@ def day(server) -> list[dict]:
 
 
 def search(server, top: str, query: str, limit: int = 20) -> list[dict]:
-    """Word search over what people and agents said (not tool output) in a project and the projects inside it."""
+    """Search what people and agents said (not tool output) in a project and the projects inside it, by words
+    and, once the meaning index has messages, by meaning."""
     import re
     from threadline_web.places import title
     journal = server.journal
     terms = [t.lower() for t in re.findall(r"[\w./:-]+", query) if len(t) > 1]
-    results = []
+    results, texts = [], set()
     for home in sorted({c["home"] for c in server.places.select(top)}, key=lambda h: h != top):
-        for event in journal.search(Path(home), query, limit=80):
-            if event["kind"] not in SEARCH_KINDS:
-                continue
-            chat = server.places.chat(home, event["source"], event["session_id"])
-            text = re.sub(r"\s+", " ", event["content"] or "")
-            at = min((i for i in (text.lower().find(t) for t in terms) if i >= 0), default=0)
+        events = [e for e in journal.search(Path(home), query, limit=80) if e["kind"] in SEARCH_KINDS]
+        try:
+            meaning = [e for e in journal.meaning_hits(Path(home), query, pool=80) if e["kind"] in SEARCH_KINDS]
+        except Exception:  # Meaning search is optional; words still answer.
+            meaning = []
+        if meaning:
+            # Reciprocal rank fusion, as in the agents' search: high in both lists beats high in one.
+            score, merged = {}, {}
+            for found in (events, meaning):
+                for rank, event in enumerate(found):
+                    score[event["id"]] = score.get(event["id"], 0) + 1 / (61 + rank)
+                    merged.setdefault(event["id"], event)
+            events = sorted(merged.values(), key=lambda e: -score[e["id"]])
+        for event in events:
+            text = re.sub(r"\s+", " ", event["content"] or "").strip()
+            at = min((i for i in (text.lower().find(t) for t in terms) if i >= 0), default=event.get("passage_start", 0))
             start = max(0, at - 80)
+            snippet = ("…" if start else "") + text[start:start + 240] + ("…" if start + 240 < len(text) else "")
+            # A chat continued in a new chat repeats its messages; one copy of what the page would show is enough.
+            who = "you" if event["kind"] == "user_message" else "agent"
+            if (who, snippet) in texts:
+                continue
+            texts.add((who, snippet))
+            chat = server.places.chat(home, event["source"], event["session_id"])
             results.append({"home": home, "source": event["source"], "session_id": event["session_id"],
                             "title": title(journal, chat)[:120] if chat else "", "timestamp": event.get("timestamp", ""),
-                            "who": "you" if event["kind"] == "user_message" else "agent",
-                            "snippet": ("…" if start else "") + text[start:start + 240] + ("…" if start + 240 < len(text) else "")})
+                            "who": who, "snippet": snippet})
             if len(results) >= limit:
                 return results
     return results
@@ -354,6 +371,10 @@ def page_address(server: Server, local_page: bool = False) -> str:
 
 def open_page(home: Path, db_path: Path, port: int = DEFAULT_PORT, browser: bool = True, local_page: bool = False) -> int:
     server = make_server(home, db_path, port)
+    from threadline_meaning import MeaningIndex, available
+    if os.environ.get("THREADLINE_MEANING") != "0" and available():
+        # Search by meaning covers more of the history the longer the page stays open.
+        MeaningIndex(db_path).index_everything_in_background(delay=5)
     url = page_address(server, local_page)
     print("Threadline is open at:\n  " + url, flush=True)
     print("Your history stays on this computer; the page reads it from here. Use Chrome for Gemini Nano.", flush=True)

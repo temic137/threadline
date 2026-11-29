@@ -732,6 +732,7 @@ def discover_projects(home):
 
 def import_everything(journal, home, progress=None):
     """Save the chats of every project found on this computer. Returns how many projects were read."""
+    initialize(journal.db)  # A computer with no chats yet still needs the tables written below.
     projects = sorted(discover_projects(home), key=str)
     for number, project in enumerate(projects, 1):
         try:

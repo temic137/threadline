@@ -137,6 +137,19 @@ def _jsonc_members(text: str, start: int) -> list[tuple[str, int, int, int]]:
         i = end
 
 
+def _jsonc_remove(text: str, members: list, index: int) -> str:
+    """Text without one member of an object, together with its line when the line holds nothing else."""
+    _, key_start, _, end = members[index]
+    if index == len(members) - 1 and index > 0:
+        # The last member: also drop the comma before it, so no trailing comma is left,
+        # which strict JSON readers (Copilot's, for one) reject.
+        return text[:_jsonc_value_end(text, members[index - 1][2])] + text[end:]
+    line = text.rfind("\n", 0, key_start)
+    if line >= 0 and not text[line:key_start].strip():
+        key_start = line
+    return text[:key_start] + text[end:]
+
+
 def update_zed_settings(path: Path, entry: dict | None) -> tuple[bool, str]:
     """Add (or with None, remove) Threadline under context_servers in Zed's settings.json."""
     return update_jsonc_server(path, "context_servers", entry)
@@ -170,12 +183,16 @@ def update_jsonc_server(path: Path, container: str, entry: dict | None) -> tuple
                 existing = members[index]
                 if entry is not None and json.loads(text[existing[2]:_jsonc_value_end(text, existing[2])]) == entry:
                     return True, f"{path} (already set)"
-                if index == len(members) - 1 and index > 0:
-                    # The last member: also drop the comma before it, so no trailing comma is left,
-                    # which strict JSON readers (Copilot's, for one) reject.
-                    text = text[:_jsonc_value_end(text, members[index - 1][2])] + text[existing[3]:]
-                else:
-                    text = text[:existing[1]] + text[existing[3]:]
+                text = _jsonc_remove(text, members, index)
+                if entry is None and not text[servers[2] + 1:text.index("}", servers[2])].strip():
+                    # Only Threadline was in it (setup usually added it): remove the empty object too,
+                    # and the file when nothing at all is left in it.
+                    names = [m[0] for m in _jsonc_members(text, root)]
+                    text = _jsonc_remove(text, _jsonc_members(text, root), names.index(container))
+                    if "".join(text.split()) == "{}":
+                        backup(path)
+                        path.unlink()
+                        return True, str(path)
     except (ValueError, IndexError) as exc:
         add = json.dumps({container: {SERVER_NAME: entry}}, indent=2) if entry else ""
         return False, (f"could not edit {path} safely ({exc}). " +
@@ -188,7 +205,7 @@ def update_jsonc_server(path: Path, container: str, entry: dict | None) -> tuple
             more = "," if _jsonc_members(text, servers[2]) else ""
             text = text[:servers[2] + 1] + f'\n    "{SERVER_NAME}": {block}{more}' + text[servers[2] + 1:]
         else:
-            more = "," if _jsonc_members(text, root) else "\n"
+            more = "," if _jsonc_members(text, root) else "" if text[root + 1:root + 2].isspace() else "\n"
             text = text[:root + 1] + f'\n  "{container}": {{\n    "{SERVER_NAME}": {block}\n  }}{more}' + text[root + 1:]
     backup(path)
     atomic_write(path, text)
@@ -500,6 +517,10 @@ def configure(action: str, home: Path) -> int:
         else:
             ok, detail = run_setup_command([claude, "mcp", "remove", "--scope", "user", SERVER_NAME])
         results.append(("Claude Code", ok, detail))
+    elif (home / ".claude").exists():
+        # Its settings folder is here, but without the command its tools cannot be registered or removed.
+        results.append(("Claude Code", False, "the 'claude' command was not found: install it, then run threadline setup again"
+                        if action == "setup" else "the 'claude' command was not found, so its tools were left as they are"))
     else:
         results.append(("Claude Code", False, "not installed"))
 
@@ -561,11 +582,13 @@ def configure(action: str, home: Path) -> int:
     for name, ok, detail in automatic:
         if name in connected:
             print(f"  {name:<12} {'on' if ok else 'off':<10} {detail}")
+        elif ok and any(name == label for label, _, _ in results):
+            print(f"  {name:<12} {'on':<10} {detail}; its tools are not connected (see above)")
     manual = [name for name in connected if name not in picks_up]
     if manual:
         print(f"  {', '.join(manual)}: ask \"where did we stop?\" in a new chat.")
     global LAST_STEP
-    LAST_STEP = (f"\nLast step: quit and reopen {_names(connected)} so they load Threadline. There is nothing else to run."
+    LAST_STEP = (f"\nLast step: quit and reopen {_names(connected)} so {'they load' if len(connected) > 1 else 'it loads'} Threadline. There is nothing else to run."
                  if connected else "\nNo coding agents were found. Install one, then run: threadline setup")
     return 0 if connected else 1
 
@@ -1259,6 +1282,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if argv and argv[0] == "export":
         argv = argv[1:] + ["--export-details"]
+    elif argv and not argv[0].startswith("-"):
+        print(f"Unknown command: {argv[0]}\n\n{HELP}", file=sys.stderr)
+        return 2
 
     ap = argparse.ArgumentParser(
         description="Threadline: every coding agent picks up where the last one stopped.",
