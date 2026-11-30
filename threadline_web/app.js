@@ -131,23 +131,20 @@ const pill = { state: "missing", lastOnDevice: null };
 
 function showPill() {
   const node = $("model");
-  const make = (cls, text, attrs = {}) => {
-    const fresh = el(attrs.onclick ? "button" : "span", { class: `pill ${cls}`, id: "model", type: attrs.onclick ? "button" : null, ...attrs },
-                     el("span", { class: "dot" }), text);
-    node.replaceWith(fresh);
-  };
+  const make = (cls, text, title) => node.replaceWith(el("span", { class: `pill ${cls}`, id: "model", title }, el("span", { class: "dot" }), text));
   const onDevice = pill.lastOnDevice ?? pill.state === "available";
-  if (pill.state === "downloading") return make("busy", pill.progress != null ? `Downloading Gemini Nano · ${Math.round(pill.progress * 100)}%` : "Downloading Gemini Nano…",
-                                                { title: "Google's cloud answers until the download finishes." });
-  if (pill.state === "downloadable" && !pill.lastOnDevice) {
-    return make("cloud", el("span", {}, "Gemini · cloud", el("span", { class: "long" }, " · Download Gemini Nano")), {
-      title: `Download Gemini Nano so your history is read on ${COMPUTER}`, onclick: getNano });
+  // The download is its own button, apart from the label that says where Gemini runs now.
+  $("get-nano").hidden = !(pill.state === "downloadable" && !pill.lastOnDevice);
+  if (pill.state === "downloading") {
+    return make("busy", pill.progress != null ? `Downloading Gemini Nano: ${Math.round(pill.progress * 100)}%` : "Downloading Gemini Nano…",
+                "Gemini in Google's cloud answers until the download finishes.");
   }
-  if (onDevice) return make("device", el("span", {}, "Gemini Nano", el("span", { class: "long" }, ` · on ${COMPUTER}`)),
-                            { title: "Gemini Nano runs inside Chrome. Nothing you read here leaves this computer." });
-  return make("cloud", el("span", {}, "Gemini", el("span", { class: "long" }, " · Google cloud")), {
-    title: pill.state === "missing" ? "Gemini Nano isn't in this browser. Open this page in Chrome to read on this computer."
-                                    : "Gemini Nano can't run on this computer, so Gemini in Google's cloud answers." });
+  if (onDevice) return make("device", el("span", {}, "Gemini Nano", el("span", { class: "long" }, ` on ${COMPUTER}`)),
+                            "Gemini Nano runs inside Chrome. Nothing you read here leaves this computer.");
+  return make("cloud", el("span", {}, "Gemini", el("span", { class: "long" }, " in Google's cloud")),
+              pill.state === "missing" ? "Gemini Nano isn't in this browser. Open this page in Chrome to use it on this computer."
+              : pill.state === "downloadable" ? `Gemini in Google's cloud answers until you download Gemini Nano into Chrome.`
+              : "Gemini Nano can't run on this computer, so Gemini in Google's cloud answers.");
 }
 
 async function getNano() {
@@ -160,6 +157,8 @@ async function getNano() {
   showPill();
 }
 
+$("get-nano").addEventListener("click", getNano);
+$("get-nano").querySelector(".long").textContent = ` to run it on ${COMPUTER}`;
 onAnswer((answer) => { pill.lastOnDevice = answer.onDevice; showPill(); });
 
 // ---------- Projects, and the sub-projects inside them ----------
@@ -206,8 +205,8 @@ function renderTree() {
     const chevron = p.children.length ? el("span", { class: `chevron${expanded ? " open" : ""}`, role: "button", "aria-label": expanded ? "Collapse" : "Expand",
       onclick: (event) => { event.stopPropagation(); open.has(p.project) ? open.delete(p.project) : open.add(p.project); store.set("open", [...open]); renderTree(); } }, "›")
       : el("span", { class: "chevron none" });
-    return [row(p.name, ago(p.updated).replace(" ago", ""), p.project, "", 0, chevron),
-            ...(expanded ? p.children.map((c) => row(c.name, c.chats, p.project, c.place, 1)) : [])];
+    return [row(p.name, ago(p.updated), p.project, "", 0, chevron),
+            ...(expanded ? p.children.map((c) => row(c.name, plural(c.chats, "chat"), p.project, c.place, 1)) : [])];
   });
   const today = el("button", { type: "button", class: "node depth-0 day-node", "aria-current": String(!current.project), onclick: openDay },
     el("span", { class: "chevron none" }), el("b", {}, "Your day"), el("span", {}, ""));
@@ -320,10 +319,10 @@ function renderThread(view, node) {
       drawThread(list);
       writeCards(rows, view.mine);
       shown += thread.length;
-      if (shown >= data.thread_total) more.remove(); else { more.disabled = false; more.textContent = `${data.thread_total - shown} earlier chats`; }
-    } catch { more.disabled = false; more.textContent = `${data.thread_total - shown} earlier chats`; }
-  } }, `${data.thread_total - shown} earlier chats`);
-  node.replaceChildren(el("h2", { class: "label" }, "The thread"),
+      if (shown >= data.thread_total) more.remove(); else { more.disabled = false; more.textContent = `Show ${plural(data.thread_total - shown, "earlier chat")}`; }
+    } catch { more.disabled = false; more.textContent = `Show ${plural(data.thread_total - shown, "earlier chat")}`; }
+  } }, `Show ${plural(data.thread_total - shown, "earlier chat")}`);
+  node.replaceChildren(el("h2", { class: "label" }, "All chats, newest first"),
     data.thread.length ? list : el("p", { class: "empty" }, "No chats here yet."), more || "");
 }
 
@@ -702,7 +701,7 @@ async function openDay() {
     ...agents.flatMap((a, i) => [i === 0 ? " with " : i === agents.length - 1 ? " and " : ", ", agentTag(a)]));
   reader.replaceChildren(el("div", {}, el("h1", {}, when === "Today" ? "Your day" : when), subline,
     el("section", { class: "block" }, el("h2", { class: "label" }, when === "Today" ? "Today in short" : "That day in short"), headline),
-    el("section", { class: "block" }, el("h2", { class: "label" }, "Where it went"), el("ol", { class: "day-list" }, rows.map((r) => r.node)))));
+    el("section", { class: "block" }, el("h2", { class: "label" }, "Projects you worked on"), el("ol", { class: "day-list" }, rows.map((r) => r.node)))));
   reader.scrollTop = 0;
 
   // Name the stretches project by project, then recap the day from those names.
